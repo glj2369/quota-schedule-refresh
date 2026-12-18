@@ -54,6 +54,13 @@ func (r *Runtime) serveHTTP(w http.ResponseWriter, request *http.Request) {
 	path := request.URL.Path
 	switch {
 	case request.Method == http.MethodGet && (path == resourceStatusPath || path == "/"):
+		// CPAMP 把插件页放进 sandbox 且不给 allow-same-origin。页面原点是 null，
+		// 再请求 /v0/management 会被网关 503 且没有 CORS，浏览器表现为 Failed to fetch。
+		// 同一资源地址的 GET（含查询）能被面板转进插件，所以接口走 op。
+		if op := request.URL.Query().Get("op"); op != "" {
+			r.servePageOp(w, request, op)
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(statusPageHTML))
 	case request.Method == http.MethodGet && strings.HasSuffix(path, "/auth-files"):
@@ -76,6 +83,54 @@ func (r *Runtime) serveHTTP(w http.ResponseWriter, request *http.Request) {
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 	}
+}
+
+func (r *Runtime) servePageOp(w http.ResponseWriter, request *http.Request, op string) {
+	switch op {
+	case "status":
+		writeJSON(w, http.StatusOK, r.currentStatus())
+	case "auth-files":
+		writeJSON(w, http.StatusOK, map[string]any{"files": r.listCredentials(request.Context())})
+	case "settings":
+		writeJSON(w, http.StatusOK, r.settingsView())
+	case "save":
+		raw := request.URL.Query().Get("settings")
+		if raw == "" || !json.Valid([]byte(raw)) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "settings 不是合法 JSON"})
+			return
+		}
+		view, err := r.saveSettings([]byte(`{"settings":` + raw + `}`))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, view)
+	case "run":
+		r.runOnce(request.Context(), "manual", authIDsFromQuery(request.URL.Query().Get("auth_ids")))
+		writeJSON(w, http.StatusOK, r.currentStatus())
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+	}
+}
+
+func authIDsFromQuery(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	var ids []string
+	if json.Unmarshal([]byte(raw), &ids) == nil {
+		return ids
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

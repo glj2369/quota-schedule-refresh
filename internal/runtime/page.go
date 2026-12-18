@@ -171,6 +171,25 @@ const STATUS="/v0/management/quota-schedule-refresh/status";
 const FILES="/v0/management/quota-schedule-refresh/auth-files";
 const RUN="/v0/management/quota-schedule-refresh/run";
 const SETTINGS="/v0/management/quota-schedule-refresh/settings";
+function inSandbox(){
+  return location.origin==="null";
+}
+function onResourcePage(){
+  return location.pathname.indexOf("/v0/resource/plugins/quota-schedule-refresh/")>=0;
+}
+function useResourceAPI(){
+  // 页面只挂在资源地址上。CPAMP 沙箱里原点是 null，直接打开时原点仍是面板，
+  // 两种情况下 /v0/management 都到不了插件。
+  return inSandbox()||onResourcePage();
+}
+function resourceURL(op, params){
+  const url=new URL(location.pathname, "http://local.invalid");
+  url.searchParams.set("op", op);
+  if(params){
+    Object.keys(params).forEach(function(key){ url.searchParams.set(key, params[key]); });
+  }
+  return url.pathname+"?"+url.searchParams.toString();
+}
 const KEY_NAME="cpa-management-key";
 const AUTH_STORE="cli-proxy-auth";
 const ENC_PREFIX="enc::v1::";
@@ -263,7 +282,31 @@ function switchTab(name){
     document.getElementById("panel-"+tab.getAttribute("data-tab")).className=on?"tab-panel active":"tab-panel";
   }
 }
+async function readResponse(resp){
+  const text=await resp.text();
+  let data={};
+  try{data=text?JSON.parse(text):{};}catch(e){throw new Error(text||resp.statusText);}
+  if(!resp.ok) throw new Error((data&&data.error)||text||resp.statusText);
+  return data;
+}
+async function callSandbox(path, method, body){
+  let op="status";
+  const params={};
+  if(path===FILES) op="auth-files";
+  else if(path===SETTINGS && method==="GET") op="settings";
+  else if(path===SETTINGS){
+    op="save";
+    params.settings=JSON.stringify((body&&body.settings)||{});
+  }else if(path===RUN){
+    op="run";
+    params.auth_ids=JSON.stringify((body&&body.auth_ids)||[]);
+  }
+  // 沙箱响应是 Access-Control-Allow-Origin: *，带 credentials 时浏览器会直接拒绝。
+  const resp=await fetch(resourceURL(op, params),{method:"GET",headers:{"Accept":"application/json"},credentials:"omit"});
+  return readResponse(resp);
+}
 async function call(path, method, body){
+  if(useResourceAPI()) return callSandbox(path, method, body);
   const headers={"Content-Type":"application/json"};
   const key=currentKey();
   if(key){
@@ -272,11 +315,7 @@ async function call(path, method, body){
     headers["X-Management-Key"]=key;
   }
   const resp=await fetch(path,{method:method,headers:headers,credentials:"include",body:body?JSON.stringify(body):undefined});
-  const text=await resp.text();
-  let data={};
-  try{data=text?JSON.parse(text):{};}catch(e){throw new Error(text||resp.statusText);}
-  if(!resp.ok) throw new Error((data&&data.error)||text||resp.statusText);
-  return data;
+  return readResponse(resp);
 }
 function fmtTime(value){
   if(!value||value.indexOf("0001-01-01")===0) return "-";
@@ -508,6 +547,16 @@ document.getElementById("runBtn").onclick=async function(){
   }
 };
 (async function(){
+  if(useResourceAPI()){
+    try{
+      await call(STATUS,"GET");
+      showApp();
+      await loadAll();
+    }catch(err){
+      showLogin("隔离页面无法读取插件数据。"+err.message);
+    }
+    return;
+  }
   const found=savedKey();
   if(found) document.getElementById("managementKey").value=found;
   await verify();

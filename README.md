@@ -21,7 +21,7 @@ POST /v0/management/plugin-store/quota-schedule-refresh/install
 发布包：
 
 ```text
-quota-schedule-refresh_0.7.16_linux_amd64.zip
+quota-schedule-refresh_0.7.18_linux_amd64.zip
 checksums.txt
 ```
 
@@ -98,3 +98,5 @@ rm -f quota-schedule-refresh.h
 保存设置请求体：`{ "settings": { "daily_at": "08:00", ... } }`，字段名与上表一致。
 
 手动刷新请求体：`{ "auth_ids": ["..."] }`，空则刷新全部 Codex 凭证。
+
+CPAMP 把管理页放在不允许同源的沙箱里时，页面改为请求当前地址的 `GET ?op=status|auth-files|settings|save|run`。`save` 的设置放在 `settings` 查询参数，`run` 的凭证放在 `auth_ids` 查询参数。直接打开 CPA 管理接口时仍走上表。
