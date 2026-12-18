@@ -46,7 +46,7 @@ func (r *Runtime) availableModels() []string {
 	}
 	cached, wait := r.modelsForRequest()
 	if wait == nil {
-		return sortedModels(cached)
+		return append([]string(nil), cached...)
 	}
 	timer := time.NewTimer(modelsColdStartWait)
 	defer timer.Stop()
@@ -56,7 +56,7 @@ func (r *Runtime) availableModels() []string {
 	case <-r.stopChannel():
 	}
 	cached, _ = r.modelsForRequest()
-	return sortedModels(cached)
+	return append([]string(nil), cached...)
 }
 
 // scheduleModelsRefresh 只负责按缓存状态发起一次后台刷新，不等它完成。
@@ -187,27 +187,13 @@ func sortedModels(models []string) []string {
 	return out
 }
 
-// preferredFallbackModel 挑用户没有配置模型时替他做主的那一个：候选里版本最高的
-// gpt 系列模型。下拉列表按版本升序展示，直接取第一个会静默降级到最老的版本。
-// 同一版本内取排序靠前的，于是 gpt-5.4 胜过 gpt-5.4-mini。
-// 没有任何 gpt 系列模型时退回排序后的第一个，一个都没有时返回空串。
+// preferredFallbackModel 是配置留空时使用的模型：调用方给出的列表里的第一项。
+// 这个列表保持 CPA 返回的次序，不做版本高低挑选。
 func preferredFallbackModel(models []string) string {
-	ordered := sortedModels(models)
-	best, bestVersion := "", ""
-	for _, model := range ordered {
-		version := gptVersion(strings.ToLower(model))
-		if version == "" {
-			continue
+	for _, model := range models {
+		if model = strings.TrimSpace(model); model != "" {
+			return model
 		}
-		if best == "" || naturalLess(bestVersion, version) {
-			best, bestVersion = model, version
-		}
-	}
-	if best != "" {
-		return best
-	}
-	if len(ordered) > 0 {
-		return ordered[0]
 	}
 	return ""
 }

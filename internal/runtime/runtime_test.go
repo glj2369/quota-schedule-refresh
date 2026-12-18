@@ -75,8 +75,8 @@ func TestChooseModelPrefersConfiguredThenHighestVersion(t *testing.T) {
 	if got := chooseModel(" gpt-5.6-sol ", available, "gpt-5.4"); got != "gpt-5.6-sol" {
 		t.Fatalf("chooseModel with a configured model = %q, want gpt-5.6-sol", got)
 	}
-	if got := chooseModel("", available, "gpt-5.4"); got != "gpt-5.6-luna" {
-		t.Fatalf("chooseModel = %q, want the highest version gpt-5.6-luna", got)
+	if got := chooseModel("", available, "gpt-5.4"); got != "gpt-5.3-codex-spark" {
+		t.Fatalf("chooseModel = %q, want the first returned model gpt-5.3-codex-spark", got)
 	}
 	if got := chooseModel("", nil, " gpt-5.4 "); got != "gpt-5.4" {
 		t.Fatalf("chooseModel with only a fallback = %q, want gpt-5.4", got)
@@ -187,9 +187,9 @@ func TestActivateAllSkipsProAndFreeOnSchedule(t *testing.T) {
 	}
 }
 
-// TestActivateAllUsesHighestVersionFromCredential 确认凭证自带模型列表时，
-// 回落同样挑版本最高的，而不是列表里的第一个。
-func TestActivateAllUsesHighestVersionFromCredential(t *testing.T) {
+// TestActivateAllUsesFirstModelFromCredential 确认没有单独配置模型时，
+// 使用凭证返回列表里的第一项。
+func TestActivateAllUsesFirstModelFromCredential(t *testing.T) {
 	client := &fakeHost{files: []host.AuthFile{{
 		ID:       "codex-1",
 		Name:     "codex-account",
@@ -207,11 +207,11 @@ func TestActivateAllUsesHighestVersionFromCredential(t *testing.T) {
 	if len(results) != 1 {
 		t.Fatalf("activateAll returned %d results, want 1", len(results))
 	}
-	if results[0].Model != "gpt-5.6-luna" {
-		t.Fatalf("used model %q, want the highest version gpt-5.6-luna", results[0].Model)
+	if results[0].Model != "gpt-5.3-codex-spark" {
+		t.Fatalf("used model %q, want the first returned model gpt-5.3-codex-spark", results[0].Model)
 	}
-	if got, _ := client.lastModel.Load().(string); got != "gpt-5.6-luna" {
-		t.Fatalf("host was asked for model %q, want gpt-5.6-luna", got)
+	if got, _ := client.lastModel.Load().(string); got != "gpt-5.3-codex-spark" {
+		t.Fatalf("host was asked for model %q, want gpt-5.3-codex-spark", got)
 	}
 }
 
